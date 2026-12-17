@@ -1,0 +1,13 @@
+# Database lokal & artefak runtime
+data/
+.wrangler/
+.wrangler-config/
+node_modules/
+
+# Berkas sementara tooling
+.screenshots/
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
