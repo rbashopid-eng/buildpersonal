@@ -240,8 +240,8 @@
      oleh Row Level Security (supabase/schema.sql). Jangan pernah menaruh
      kunci "service_role" / "secret" di sini.
      Kalau dikosongkan, aplikasi memakai server.js / localStorage seperti dulu. */
-  var SUPABASE_URL = "";
-  var SUPABASE_KEY = "";
+  var SUPABASE_URL = "https://zgbcmkcwuhdgdafqxzsn.supabase.co";
+  var SUPABASE_KEY = "sb_publishable_...";
 
   var sb = (SUPABASE_URL && SUPABASE_KEY && window.supabase)
     ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
