@@ -1,25 +1,11 @@
-# Cloudflare Worker: API "Today" + static front-end, database Cloudflare D1.
+# Cloudflare hanya menyajikan halaman web (public/index.html).
+# Data tugas dan login sekarang ditangani Supabase langsung dari browser.
 #
-# Perintah utama:
-#   npx wrangler d1 execute today-workspace --local --file=./schema.sql
-#   npx wrangler d1 execute today-workspace --local --file=./seed.sql
-#   npx wrangler dev            -> http://127.0.0.1:8787
-#   npx wrangler d1 create today-workspace   (ambil database_id, isi di bawah)
-#   npx wrangler d1 execute today-workspace --remote --file=./schema.sql
+#   npx wrangler dev      -> http://127.0.0.1:8787
 #   npx wrangler deploy
 
-name = "today-workspace"
-main = "src/index.js"
+name = "buildpersonal"
 compatibility_date = "2026-01-01"
 
-# Front-end statis (public/index.html) disajikan oleh Cloudflare.
-# Permintaan ke /api/* tidak punya file statis, jadi otomatis masuk ke Worker.
 [assets]
 directory = "./public"
-binding = "ASSETS"
-
-[[d1_databases]]
-binding = "DB"
-database_name = "today-workspace"
-database_id = "00000000-0000-0000-0000-000000000000"  # ganti dengan hasil `wrangler d1 create`
-# migrations_dir = "./migrations"  # opsional, kalau ingin pakai `wrangler d1 migrations`

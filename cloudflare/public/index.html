@@ -98,6 +98,22 @@
   .card.is-dragging .card-actions{display:none}
   .drag-ghost{position:fixed;top:0;left:0;z-index:90;margin:0;pointer-events:none;transition:none !important;will-change:transform;box-shadow:0 34px 60px -22px rgba(16,32,24,.5)}
   .drag-ghost .card-actions{display:none}
+  .auth{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:rgba(233,239,236,.72);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+  .auth[hidden]{display:none}
+  .auth-card{width:min(400px,100%);display:flex;flex-direction:column;gap:12px;padding:34px 30px 28px;border-radius:var(--radius);background:rgba(255,255,255,.86);border:1px solid rgba(255,255,255,.9);box-shadow:0 30px 70px -36px rgba(18,38,28,.5);animation:fadeUp .5s var(--ease) both}
+  .auth-card h2{margin:4px 0 6px;font-size:30px;font-weight:200;letter-spacing:-.03em}
+  .auth-field{display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--ink-soft)}
+  .auth-field input{font:inherit;font-size:14px;color:var(--ink);padding:12px 14px;border-radius:14px;border:1px solid rgba(11,13,12,.14);background:#fff;outline:none;transition:border-color .2s,box-shadow .2s}
+  .auth-field input:focus{border-color:var(--ink);box-shadow:0 0 0 3px rgba(216,255,61,.45)}
+  .auth-row{display:flex;gap:10px;margin-top:6px}
+  .auth-row .pill{flex:1}
+  .pill-light{background:transparent;color:var(--ink);border:1px solid rgba(11,13,12,.16)}
+  .pill-light:hover{border-color:rgba(11,13,12,.4)}
+  .pill:disabled{opacity:.55;cursor:wait}
+  .auth-msg{margin:4px 0 0;min-height:18px;font-size:12px;line-height:1.5;color:var(--ink-soft)}
+  .auth-msg.is-error{color:#B3261E}
+  .sync.is-error{color:#B3261E}
+  .sync.is-error .sync-dot{background:#E5484D;box-shadow:0 0 0 3px rgba(229,72,77,.2)}
   @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
   @keyframes cardIn{from{opacity:0;transform:translateY(-9px) scale(.975)}to{opacity:1;transform:none}}
   @keyframes cardOut{to{opacity:0;transform:translateY(-6px) scale(.93)}}
@@ -132,6 +148,7 @@
         <span class="sync" id="syncBadge" title="Storage status">
           <i class="sync-dot"></i><span id="syncText">Connecting…</span>
         </span>
+        <button class="pill-sm pill-ghost" id="logoutBtn" hidden>Keluar</button>
         <button class="pill pill-dark" id="newTask">+ New task</button>
       </div>
     </div>
@@ -167,6 +184,25 @@
     </main>
   </div>
 
+  <div class="auth" id="auth" hidden>
+    <form class="auth-card" id="authForm" novalidate>
+      <div class="eyebrow">Personal workspace</div>
+      <h2>Masuk</h2>
+      <label class="auth-field">Email
+        <input type="email" id="authEmail" autocomplete="email" required>
+      </label>
+      <label class="auth-field">Password
+        <input type="password" id="authPassword" autocomplete="current-password" minlength="6" required>
+      </label>
+      <div class="auth-row">
+        <button class="pill pill-dark" type="submit" id="authSignIn">Masuk</button>
+        <button class="pill pill-light" type="button" id="authSignUp">Daftar</button>
+      </div>
+      <p class="auth-msg" id="authMsg" role="status"></p>
+    </form>
+  </div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 (function(){
   "use strict";
@@ -198,7 +234,26 @@
   var API_BASE = (location.protocol === "file:" ? "http://127.0.0.1:8765" : "") + "/api";
   var remote = false;
 
-  function uid(){ return Math.random().toString(36).slice(2,9) + Date.now().toString(36).slice(-3); }
+  /* ---------- Supabase ----------
+     Isi dua nilai ini dari Supabase: Project Settings -> API.
+     Keduanya memang untuk browser dan aman dipublikasikan; data dilindungi
+     oleh Row Level Security (supabase/schema.sql). Jangan pernah menaruh
+     kunci "service_role" / "secret" di sini.
+     Kalau dikosongkan, aplikasi memakai server.js / localStorage seperti dulu. */
+  var SUPABASE_URL = "";
+  var SUPABASE_KEY = "";
+
+  var sb = (SUPABASE_URL && SUPABASE_KEY && window.supabase)
+    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+    : null;
+  var userEmail = "";
+  var syncError = "";
+  var booted = false;
+
+  function uid(){
+    if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+    return Math.random().toString(36).slice(2,9) + Date.now().toString(36).slice(-3);
+  }
   function esc(s){
     return String(s == null ? "" : s).replace(/[&<>"']/g, function(m){
       return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[m];
@@ -254,7 +309,18 @@
     var badge = document.getElementById("syncBadge");
     var text = document.getElementById("syncText");
     if (!badge || !text) return;
-    badge.classList.toggle("is-remote", remote);
+    badge.classList.toggle("is-remote", remote && !syncError);
+    badge.classList.toggle("is-error", !!syncError);
+    if (syncError) {
+      text.textContent = "Gagal menyimpan";
+      badge.title = syncError + " — muat ulang halaman untuk mencoba lagi";
+      return;
+    }
+    if (sb) {
+      text.textContent = remote ? "Saved to Supabase" : "Connecting…";
+      badge.title = remote ? "Tersimpan di Supabase sebagai " + userEmail : "Menghubungkan ke Supabase";
+      return;
+    }
     text.textContent = remote ? "Saved to server" : "Local only";
     badge.title = remote
       ? "Tersimpan di database SQLite lewat REST API"
@@ -265,8 +331,22 @@
     return state.tasks.filter(function(t){ return t.status === task.status; }).indexOf(task);
   }
 
+  function sbDone(res){
+    if (res && res.error) {
+      syncError = res.error.message || "Supabase error";
+      updateSyncBadge();
+      if (window.console) console.error("Supabase:", res.error);
+    }
+  }
+
   function pushTask(task){
     if (!remote) return;
+    if (sb) {
+      sb.from("tasks").upsert({
+        id: task.id, title: task.title, note: task.note, status: task.status, position: positionOf(task)
+      }).then(sbDone, function(err){ sbDone({ error: err }); });
+      return;
+    }
     apiCall("/tasks/" + encodeURIComponent(task.id), "PUT", {
       title: task.title, note: task.note, status: task.status, position: positionOf(task)
     }).catch(function(){ setRemote(false); });
@@ -274,11 +354,25 @@
 
   function pushDelete(id){
     if (!remote) return;
+    if (sb) {
+      sb.from("tasks").delete().eq("id", id).then(sbDone, function(err){ sbDone({ error: err }); });
+      return;
+    }
     apiCall("/tasks/" + encodeURIComponent(id), "DELETE").catch(function(){ setRemote(false); });
   }
 
   function pushOrder(){
     if (!remote) return;
+    if (sb) {
+      var items = [];
+      COLS.forEach(function(status){
+        state.tasks.filter(function(t){ return t.status === status; }).forEach(function(t, i){
+          items.push({ id: t.id, status: status, position: i });
+        });
+      });
+      sb.rpc("reorder_tasks", { items: items }).then(sbDone, function(err){ sbDone({ error: err }); });
+      return;
+    }
     var columns = {};
     COLS.forEach(function(status){
       columns[status] = state.tasks.filter(function(t){ return t.status === status; }).map(function(t){ return t.id; });
@@ -441,11 +535,13 @@
       return;
     }
 
+    var isNew = !t.title;
     t.title = title || t.title;
     t.note = note;
     editingId = null;
     save();
     pushTask(t);
+    if (isNew) pushOrder(); /* the new card sits at the top: shift the others down */
     render();
   }
 
@@ -655,20 +751,126 @@
   buildSegs();
   updateSyncBadge();
 
-  fetchRemoteTasks().then(function(tasks){
-    if (tasks) {
-      remote = true;
-      state.tasks = tasks;
-    } else {
-      state = load();
-    }
+  function showBoard(){
     updateSyncBadge();
     render();
     shownPct = state.tasks.length
       ? Math.round(state.tasks.filter(function(t){ return t.status === "done"; }).length / state.tasks.length * 100)
       : 0;
     document.getElementById("pctNum").textContent = shownPct;
+  }
+
+  /* ---------- login (Supabase Auth) ---------- */
+  var authEl = document.getElementById("auth");
+  var authForm = document.getElementById("authForm");
+  var authMsg = document.getElementById("authMsg");
+  var authButtons = [document.getElementById("authSignIn"), document.getElementById("authSignUp")];
+
+  function authMessage(text, isError){
+    authMsg.textContent = text || "";
+    authMsg.classList.toggle("is-error", !!isError);
+  }
+  function authBusy(busy){
+    authButtons.forEach(function(b){ b.disabled = busy; });
+  }
+  function authCredentials(){
+    var email = document.getElementById("authEmail").value.trim();
+    var password = document.getElementById("authPassword").value;
+    if (!email || password.length < 6) {
+      authMessage("Isi email dan password (minimal 6 karakter).", true);
+      return null;
+    }
+    return { email: email, password: password };
+  }
+  function showAuth(){
+    authEl.hidden = false;
+    document.getElementById("logoutBtn").hidden = true;
+    var email = document.getElementById("authEmail");
+    window.setTimeout(function(){ email.focus(); }, 50);
+  }
+
+  authForm.addEventListener("submit", function(e){
+    e.preventDefault();
+    var cred = authCredentials();
+    if (!cred) return;
+    authBusy(true);
+    authMessage("Masuk…");
+    sb.auth.signInWithPassword(cred).then(function(res){
+      authBusy(false);
+      if (res.error) {
+        authMessage(/confirm/i.test(res.error.message)
+          ? "Email belum dikonfirmasi. Buka email dari Supabase dan klik tautannya."
+          : "Gagal masuk: " + res.error.message, true);
+        return;
+      }
+      authMessage("");
+      startSupabase(res.data.session);
+    });
   });
+
+  document.getElementById("authSignUp").addEventListener("click", function(){
+    var cred = authCredentials();
+    if (!cred) return;
+    authBusy(true);
+    authMessage("Mendaftarkan akun…");
+    sb.auth.signUp({
+      email: cred.email,
+      password: cred.password,
+      options: { emailRedirectTo: location.origin + location.pathname }
+    }).then(function(res){
+      authBusy(false);
+      if (res.error) { authMessage("Gagal mendaftar: " + res.error.message, true); return; }
+      if (res.data && res.data.session) { authMessage(""); startSupabase(res.data.session); return; }
+      authMessage("Akun dibuat. Cek email Anda dan klik tautan konfirmasi, lalu kembali ke sini untuk masuk.");
+    });
+  });
+
+  document.getElementById("logoutBtn").addEventListener("click", function(){
+    sb.auth.signOut().then(function(){ location.reload(); });
+  });
+
+  function startSupabase(session){
+    if (booted || !session) return;
+    booted = true;
+    userEmail = (session.user && session.user.email) || "";
+    authEl.hidden = true;
+    var logout = document.getElementById("logoutBtn");
+    logout.hidden = false;
+    logout.title = "Keluar dari " + userEmail;
+
+    sb.from("tasks").select("id, title, note, status, position").order("position").then(function(res){
+      if (res.error) {
+        syncError = res.error.message || "Supabase error";
+        state.tasks = [];
+      } else {
+        remote = true;
+        state.tasks = (res.data || []).filter(function(t){
+          return t && typeof t.title === "string" && COLS.indexOf(t.status) > -1;
+        });
+      }
+      showBoard();
+    });
+  }
+
+  if (sb) {
+    sb.auth.onAuthStateChange(function(event, session){
+      if (session && !booted) window.setTimeout(function(){ startSupabase(session); }, 0);
+    });
+    sb.auth.getSession().then(function(res){
+      var session = res && res.data ? res.data.session : null;
+      if (session) startSupabase(session); else showAuth();
+    });
+  } else {
+    fetchRemoteTasks().then(function(tasks){
+      if (tasks) {
+        remote = true;
+        state.tasks = tasks;
+      } else {
+        state = load();
+      }
+      showBoard();
+    });
+  }
 })();
 </script>
 </body>
